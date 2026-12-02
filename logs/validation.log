@@ -1,0 +1,8 @@
+Timer with period zero, disabling
+=== SoC Validation Framework ===
+BOOT TEST: PASS
+MEMORY TEST: PASS
+MMIO REGISTER TEST: PASS
+CPU IDENTIFICATION TEST: PASS
+INTERRUPT TEST: PASS
+=== Validation Completed ===
