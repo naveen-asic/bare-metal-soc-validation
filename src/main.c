@@ -1,3 +1,4 @@
+#include "../include/hal.h"
 #include <stdint.h>
 
 #define REG32(addr) (*(volatile uint32_t *)(addr))
@@ -30,8 +31,8 @@ int memory_test(void)
 
 int register_test(void)
 {
-    UART_CTL = 0x301;
-    return (UART_CTL & 0x301) == 0x301;
+    write_reg((uintptr_t)&UART_CTL, 0x301);
+    return (read_reg((uintptr_t)&UART_CTL) & 0x301) == 0x301;
 }
 
 int cpu_test(void)
@@ -58,16 +59,77 @@ int interrupt_test(void)
     SYST_CVR = 0;
     SYST_CSR = 7;
 
-    for (volatile uint32_t i = 0;
-         i < 1000000 && ticks < 5; i++);
+    wait_for_irq(&ticks, 5, 10000000);
 
     SYST_CSR = 0;
     return ticks >= 5;
 }
 
+
+#define IRQ_ICSR (*(volatile uint32_t *)0xE000ED04U)
+
+int exact_interrupt_test(void)
+{
+    SYST_CSR = 0;
+    IRQ_ICSR = (1U << 25);
+    ticks = 0;
+
+    for (int n = 1; n <= 5; n++) {
+        IRQ_ICSR = (1U << 26);
+
+        for (volatile uint32_t i = 0;
+             i < 100000 && ticks < n; i++);
+
+        if (ticks != n)
+            return 0;
+    }
+
+    return ticks == 5;
+}
+
+int interrupt_mask_test(void)
+{
+    SYST_CSR = 0;
+    IRQ_ICSR = (1U << 25);
+    ticks = 0;
+
+    __asm volatile("cpsid i" ::: "memory");
+    IRQ_ICSR = (1U << 26);
+
+    __asm volatile("dsb");
+    __asm volatile("isb");
+
+    int passed = (ticks == 0) &&
+                 ((IRQ_ICSR & (1U << 26)) != 0);
+
+    IRQ_ICSR = (1U << 25);
+    __asm volatile("cpsie i" ::: "memory");
+
+    return passed;
+}
+
+int interrupt_unmask_test(void)
+{
+    SYST_CSR = 0;
+    IRQ_ICSR = (1U << 25);
+    ticks = 0;
+
+    __asm volatile("cpsid i" ::: "memory");
+    IRQ_ICSR = (1U << 26);
+
+    int masked = (ticks == 0);
+
+    __asm volatile("cpsie i" ::: "memory");
+
+    for (volatile uint32_t i = 0;
+         i < 100000 && ticks == 0; i++);
+
+    return masked && ticks == 1;
+}
+
 int main(void)
 {
-    UART_CTL = 0x301;
+    write_reg((uintptr_t)&UART_CTL, 0x301);
 
     uart_print("=== SoC Validation Framework ===\r\n");
     uart_print("BOOT TEST: PASS\r\n");
@@ -87,6 +149,19 @@ int main(void)
     uart_print(interrupt_test() ?
         "INTERRUPT TEST: PASS\r\n" :
         "INTERRUPT TEST: FAIL\r\n");
+
+    
+    uart_print(exact_interrupt_test() ?
+        "EXACT INTERRUPT TEST: PASS\r\n" :
+        "EXACT INTERRUPT TEST: FAIL\r\n");
+
+    uart_print(interrupt_mask_test() ?
+        "INTERRUPT MASK TEST: PASS\r\n" :
+        "INTERRUPT MASK TEST: FAIL\r\n");
+
+    uart_print(interrupt_unmask_test() ?
+        "INTERRUPT UNMASK TEST: PASS\r\n" :
+        "INTERRUPT UNMASK TEST: FAIL\r\n");
 
     uart_print("=== Validation Completed ===\r\n");
 
